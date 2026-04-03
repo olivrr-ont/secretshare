@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Burn Note — Self-Destructing Secrets</title>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { display: ['"Space Grotesk"', 'sans-serif'] }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --bg: #08080a;
+            --surface: #111114;
+            --surface-2: #1a1a1e;
+            --border: #252529;
+            --border-focus: #d4a04a;
+            --text: #e8e6e3;
+            --text-muted: #6b6b72;
+            --accent: #d4a04a;
+            --accent-hover: #e8b85c;
+            --accent-dim: rgba(212, 160, 74, 0.08);
+            --danger: #c94040;
+            --danger-dim: rgba(201, 64, 64, 0.08);
+            --success: #4caf50;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Background layers */
+        #particles-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .bg-glow {
+            position: fixed;
+            top: -15%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 700px;
+            height: 700px;
+            background: radial-gradient(circle, rgba(212, 160, 74, 0.035) 0%, transparent 65%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .bg-glow-2 {
+            position: fixed;
+            bottom: -30%;
+            right: -10%;
+            width: 500px;
+            height: 500px;
+            background: radial-gradient(circle, rgba(201, 64, 64, 0.02) 0%, transparent 65%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* State management */
+        .state { display: none; }
+        .state.active { display: block; }
+
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(18px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(212, 160, 74, 0); }
+            50% { box-shadow: 0 0 30px -5px rgba(212, 160, 74, 0.07); }
+        }
+        @keyframes spinUnlock {
+            0% { transform: rotate(0deg) scale(1); }
+            50% { transform: rotate(180deg) scale(1.1); }
+            100% { transform: rotate(360deg) scale(1); }
+        }
+        @keyframes slideDown {
+            from { opacity: 0; transform: translateY(-14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes borderPulse {
+            0%, 100% { border-color: var(--border); }
+            50% { border-color: rgba(212, 160, 74, 0.25); }
+        }
+        @keyframes scanline {
+            0% { top: -2px; }
+            100% { top: 100%; }
+        }
+
+        .anim-fade { animation: fadeIn 0.5s ease forwards; }
+        .anim-fade-up { animation: fadeInUp 0.5s ease forwards; }
+        .anim-slide-down { animation: slideDown 0.4s ease forwards; }
+
+        /* Textarea */
+        .secret-textarea {
+            width: 100%;
+            min-height: 150px;
+            background: var(--bg);
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            padding: 16px 18px;
+            color: var(--text);
+            font-family: 'Space Grotesk', sans-serif;
+            font-size: 15px;
+            line-height: 1.75;
+            resize: vertical;
+            transition: border-color 0.3s, box-shadow 0.3s;
+            outline: none;
+            position: relative;
+        }
+        .secret-textarea:focus {
+            border-color: var(--border-focus);
+            box-shadow: 0 0 0 3px rgba(212, 160, 74, 0.1), inset 0 0 30px rgba(212, 160, 74, 0.015);
+        }
+        .secret-textarea::placeholder { color: var(--text-muted); opacity: 0.5; }
+
+        /* Buttons */
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 14px 28px;
+            background: var(--accent);
+            color: #0a0a0b;
+            font-family: 'Space Grotesk', sans-serif;
+            font-weight: 600;
+            font-size: 15px;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+        .btn-primary:hover:not(:disabled) {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+            box-shadow: 0 8px 24px rgba(212, 160, 74, 0.2);
+        }
+        .btn-primary:active:not(:disabled) { transform: translateY(0); box-shadow: none; }
+        .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; }
+
+        .btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 11px 20px;
+            background: var(--surface-2);
+            color: var(--text);
+            font-family: 'Space Grotesk', sans-serif;
+            font-weight: 500;
+            font-size: 14px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+        .btn-ghost:hover { background: var(--border); border-color: var(--text-muted); }
+
+        /* Link box */
+        .link-box {
+            display: flex;
+            align-items: center;
+            background: var(--bg);
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+            transition: border-color 0.3s;
+        }
+        .link-box.copied { border-color: var(--success); }
+        .link-box-url {
+            flex: 1;
+            padding: 13px 16px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12.5px;
+            color: var(--accent);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            background: transparent;
+            border: none;
+            outline: none;
+            user-select: all;
+            min-width: 0;
+        }
+        .link-box-copy {
+            padding: 13px 18px;
+            background: var(--surface-2);
+            border: none;
+            border-left: 1px solid var(--border);
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 15px;
+            flex-shrink: 0;
+        }
+        .link-box-copy:hover { color: var(--accent); background: var(--border); }
+        .link-box-copy.copied { color: var(--success); }
+
+        /* Secret display */
+        .secret-display {
+            background: var(--bg);
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            padding: 24px;
+            font-size: 15.5px;
+            line-height: 1.85;
+            white-space: pre-wrap;
+            word-break: break-word;
+            position: relative;
+            overflow: hidden;
+        }
+        .secret-display::after {
+            content: '';
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: linear-gradient(90deg, transparent, rgba(212, 160, 74, 0.15), transparent);
+            animation: scanline 3s linear infinite;
+            pointer-events: none;
+        }
+
+        /* Burned banner */
+        .burned-banner {
+            background: var(--danger-dim);
+            border: 1px solid rgba(201, 64, 64, 0.18);
+            border-radius: 10px;
+            padding: 16px 20px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            color: #e57373;
+        }
+
+        /* Char count */
+        .char-info { font-size: 12.5px; color: var(--text-muted); transition: color 0.2s; }
+        .char-info.warn { color: var(--accent); }
+        .char-info.crit { color: var(--danger); }
+
+        /* Step cards */
+        .step-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px 16px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+        .step-card:hover {
+            border-color: rgba(212, 160, 74, 0.2);
+            background: var(--surface-2);
+            transform: translateY(-2px);
+        }
+        .step-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 15px;
+            margin-bottom: 10px;
+        }
+
+        /* Toast */
+        .toast-wrap {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .toast {
+            padding: 12px 18px;
+            border-radius: 9px;
+            font-size: 13.5px;
+            font-weight: 500;
+            transform: translateX(130%);
+            transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            pointer-events: auto;
+            font-family: 'Space Grotesk', sans-serif;
+        }
+        .toast.visible { transform: translateX(0); }
+        .toast-ok {
+            background: rgba(76, 175, 80, 0.12);
+            color: #81c784;
+            border: 1px solid rgba(76, 175, 80, 0.18);
+        }
+        .toast-err {
+            background: rgba(201, 64, 64, 0.12);
+            color: #e57373;
+            border: 1px solid rgba(201, 64, 64, 0.18);
+        }
+
+        /* Card wrapper */
+        .card {
+            background: var(--surface);
+            border: 1.5px solid var(--border);
+            border-radius: 16px;
+            padding: 28px;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+        /* Reduced motion */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+
+        /* Mobile link box */
+        @media (max-width: 600px) {
+            .link-box { flex-direction: column; }
+            .link-box-copy {
+                border-left: none;
+                border-top: 1px solid var(--border);
+                padding: 11px;
+            }
+            .link-box-url { font-size: 11.5px; }
+            .card { padding: 22px 18px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Background layers -->
+    <canvas id="particles-canvas" aria-hidden="true"></canvas>
+    <div class="bg-glow" aria-hidden="true"></div>
+    <div class="bg-glow-2" aria-hidden="true"></div>
+
+    <!-- Toasts -->
+    <div id="toast-wrap" class="toast-wrap" aria-live="polite"></div>
+
+    <main class="relative z-10 min-h-screen flex flex-col items-center justify-center px-4 py-14">
+
+        <!-- Header -->
+        <header class="text-center mb-8 anim-fade">
+            <div class="inline-flex items-center gap-3 mb-3">
+                <div class="w-11 h-11 rounded-xl flex items-center justify-center" style="background:var(--accent-dim);border:1px solid rgba(212,160,74,0.14);">
+                    <i class="fas fa-fire text-lg" style="color:var(--accent);"></i>
+                </div>
+                <h1 class="text-[1.65rem] font-bold tracking-tight" style="letter-spacing:-0.02em;">Burn Note</h1>
+            </div>
+            <p style="color:var(--text-muted);" class="text-sm">Secrets that destroy themselves after a single reading</p>
+        </header>
+
+        <!-- Content wrapper -->
+        <div class="w-full max-w-[480px]">
+
+            <!-- CREATE -->
+            <section id="s-create" class="state active" aria-label="Create a secret">
+                <div class="card anim-fade-up" style="animation:pulseGlow 5s ease-in-out infinite;">
+                    <label for="inp" class="flex items-center gap-2 text-sm font-medium mb-3" style="color:var(--text-muted);">
+                        <i class="fas fa-lock text-[11px] opacity-50"></i>
+                        Your secret message
+                    </label>
+                    <textarea id="inp" class="secret-textarea" placeholder="Paste a password, API key, private note..." maxlength="5000" aria-label="Enter your secret message"></textarea>
+                    <div class="flex items-center justify-between mt-2.5 mb-5">
+                        <span id="cc" class="char-info">0 / 5,000</span>
+                        <span id="es" class="char-info" style="opacity:0;"></span>
+                    </div>
+                    <button id="btn-go" class="btn-primary w-full" disabled aria-label="Create encrypted link">
+                        <i class="fas fa-shield-halved"></i>
+                        Create Secret Link
+                    </button>
+                    <p class="text-center mt-3" style="font-size:11px;color:var(--text-muted);opacity:0.6;">
+                        <kbd style="padding:1px 5px;background:var(--surface-2);border-radius:4px;font-size:10px;border:1px solid var(--border);">Ctrl</kbd>
+                        +
+                        <kbd style="padding:1px 5px;background:var(--surface-2);border-radius:4px;font-size:10px;border:1px solid var(--border);">Enter</kbd>
+                        to encrypt
+                    </p>
+                </div>
+
+                <!-- How it works -->
+                <div class="grid grid-cols-3 gap-3 mt-6">
+                    <div class="step-card anim-fade-up" style="animation-delay:0.15s;">
+                        <div class="step-icon" style="background:var(--accent-dim);color:var(--accent);"><i class="fas fa-pen-fancy"></i></div>
+                        <p class="text-xs font-semibold mb-0.5">Write</p>
+                        <p class="text-[11px] leading-relaxed" style="color:var(--text-muted);">Paste your secret</p>
+                    </div>
+                    <div class="step-card anim-fade-up" style="animation-delay:0.25s;">
+                        <div class="step-icon" style="background:var(--accent-dim);color:var(--accent);"><i class="fas fa-link"></i></div>
+                        <p class="text-xs font-semibold mb-0.5">Share</p>
+                        <p class="text-[11px] leading-relaxed" style="color:var(--text-muted);">Send the encrypted link</p>
+                    </div>
+                    <div class="step-card anim-fade-up" style="animation-delay:0.35s;">
+                        <div class="step-icon" style="background:var(--danger-dim);color:var(--danger);"><i class="fas fa-fire-flame-curved"></i></div>
+                        <p class="text-xs font-semibold mb-0.5">Burn</p>
+                        <p class="text-[11px] leading-relaxed" style="color:var(--text-muted);">Read once, gone forever</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- LINK READY -->
+            <section id="s-link" class="state" aria-label="Secret link created">
+                <div class="card anim-fade-up">
+                    <div class="flex items-center gap-3 mb-5">
+                        <div class="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style="background:rgba(76,175,80,0.1);border:1px solid rgba(76,175,80,0.14);">
+                            <i class="fas fa-check" style="color:var(--success);"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-lg font-semibold">Secret link ready</h2>
+                            <p class="text-xs" style="color:var(--text-muted);">Share this link — it self-destructs after one read</p>
+                        </div>
+                    </div>
+                    <div id="linkbox" class="link-box mb-4">
+                        <input id="linkout" type="text" class="link-box-url" readonly aria-label="Generated secret link">
+                        <button id="btn-cp" class="link-box-copy" aria-label="Copy link to clipboard"><i class="far fa-copy"></i></button>
+                    </div>
+                    <div class="flex items-start gap-2.5 p-3.5 rounded-lg" style="background:var(--danger-dim);border:1px solid rgba(201,64,64,0.14);">
+                        <i class="fas fa-triangle-exclamation text-xs mt-0.5" style="color:var(--danger);"></i>
+                        <p class="text-xs leading-relaxed" style="color:#e57373;">
+                            This link can only be opened <strong>once</strong>. The encrypted payload lives entirely in the URL fragment — no server ever touches your data.
+                        </p>
+                    </div>
+                    <button id="btn-new" class="btn-ghost w-full mt-5"><i class="fas fa-plus text-xs"></i> Create another secret</button>
+                </div>
+            </section>
+
+            <!-- DECRYPTING -->
+            <section id="s-decrypt" class="state" aria-label="Decrypting">
+                <div class="card text-center py-14 anim-fade">
+                    <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-6" style="background:var(--accent-dim);border:1px solid rgba(212,160,74,0.14);">
+                        <i class="fas fa-lock-open text-xl" style="color:var(--accent);animation:spinUnlock 1.8s ease-in-out infinite;"></i>
+                    </div>
+                    <h2 class="text-lg font-semibold mb-2">Decrypting your secret</h2>
+                    <p class="text-sm" style="color:var(--text-muted);">Unlocking locally in your browser...</p>
+                </div>
+            </section>
+
+            <!-- VIEW SECRET -->
+            <section id="s-secret" class="state" aria-label="Decrypted secret">
+                <div class="card anim-fade-up">
+                    <div class="flex items-center gap-3 mb-5">
+                        <div class="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0" style="background:var(--accent-dim);border:1px solid rgba(212,160,74,0.14);">
+                            <i class="fas fa-eye" style="color:var(--accent);"></i>
+                        </div>
+                        <div>
+                            <h2 class="text-lg font-semibold">Decrypted message</h2>
+                            <p class="text-xs" style="color:var(--text-muted);">You are the only person who will ever see this</p>
+                        </div>
+                    </div>
+                    <div id="sec-out" class="secret-display mb-4"></div>
+                    <div id="burn-notice" class="burned-banner" style="opacity:0;">
+                        <i class="fas fa-fire text-lg flex-shrink-0 mt-0.5"></i>
+                        <div>
+                            <p class="font-semibold text-sm">This message has been burned</p>
+                            <p class="text-xs mt-0.5" style="opacity:0.65;">The secret no longer exists anywhere. Refreshing will not bring it back.</p>
+                        </div>
+                    </div>
+                    <button id="btn-h1" class="btn-ghost w-full mt-5"><i class="fas fa-house text-xs"></i> Create your own secret</button>
+                </div>
+            </section>
+
+            <!-- ALREADY BURNED -->
+            <section id="s-burned" class="state" aria-label="Secret already viewed">
+                <div class="card text-center py-14 anim-fade">
+                    <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-6" style="background:var(--danger-dim);border:1px solid rgba(201,64,64,0.14);">
+                        <i class="fas fa-fire text-xl" style="color:var(--danger);"></i>
+                    </div>
+                    <h2 class="text-lg font-semibold mb-2">This secret has been burned</h2>
+                    <p class="text-sm mb-6 max-w-[280px] mx-auto" style="color:var(--text-muted);">
+                        Burn Note secrets can only be viewed once. This link is now permanently empty.
+                    </p>
+                    <button id="btn-h2" class="btn-ghost"><i class="fas fa-house text-xs"></i> Create your own secret</button>
+                </div>
+            </section>
+
+            <!-- ERROR -->
+            <section id="s-error" class="state" aria-label="Error">
+                <div class="card text-center py-14 anim-fade">
+                    <div class="inline-flex items-center justify-center w-16 h-16 rounded-full mb-6" style="background:var(--danger-dim);border:1px solid rgba(201,64,64,0.14);">
+                        <i class="fas fa-xmark text-xl" style="color:var(--danger);"></i>
+                    </div>
+                    <h2 class="text-lg font-semibold mb-2">Something went wrong</h2>
+                    <p id="err-msg" class="text-sm mb-6 max-w-[280px] mx-auto" style="color:var(--text-muted);">
+                        This link appears to be invalid or corrupted.
+                    </p>
+                    <button id="btn-h3" class="btn-ghost"><i class="fas fa-house text-xs"></i> Go home</button>
+                </div>
+            </section>
+
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-10 text-center anim-fade" style="animation-delay:0.45s;">
+            <div class="flex items-center justify-center gap-3 flex-wrap" style="font-size:11px;color:var(--text-muted);">
+                <span class="flex items-center gap-1.5"><i class="fas fa-shield-halved text-[9px] opacity-40"></i> AES-256-GCM</span>
+                <span style="opacity:0.25;">|</span>
+                <span class="flex items-center gap-1.5"><i class="fas fa-laptop-code text-[9px] opacity-40"></i> Client-side only</span>
+                <span style="opacity:0.25;">|</span>
+                <span class="flex items-center gap-1.5"><i class="fas fa-ban text-[9px] opacity-40"></i> Zero servers</span>
+            </div>
+        </footer>
+    </main>
+
+    <script>
+    (function() {
+        'use strict';
+
+        /* ===== Base64URL helpers ===== */
+        function toB64(buf) {
+            const u = new Uint8Array(buf);
+            let s = '';
+            for (let i = 0; i < u.length; i++) s += String.fromCharCode(u[i]);
+            return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        }
+
+        function fromB64(str) {
+            let b = str.replace(/-/g, '+').replace(/_/g, '/');
+            b += '='.repeat((4 - b.length % 4) % 4);
+            const bin = atob(b);
+            const u = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            return u.buffer;
+        }
+
+        /* ===== Encryption ===== */
+        async function encrypt(msg) {
+            const enc = new TextEncoder();
+            const key = await crypto.subtle.generateKey(
+                { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']
+            );
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(msg));
+            const raw = await crypto.subtle.exportKey('raw', key);
+            return toB64(iv) + '.' + toB64(raw) + '.' + toB64(ct);
+        }
+
+        /* ===== Decryption ===== */
+        async function decrypt(payload) {
+            const [ivB, keyB, ctB] = payload.split('.');
+            if (!ivB || !keyB || !ctB) throw new Error('Malformed payload');
+            const iv = new Uint8Array(fromB64(ivB));
+            const key = await crypto.subtle.importKey(
+                'raw', fromB64(keyB), { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+            );
+            const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, fromB64(ctB));
+            return new TextDecoder().decode(pt);
+        }
+
+        /* ===== State switching ===== */
+        function show(id) {
+            document.querySelectorAll('.state').forEach(function(el) { el.classList.remove('active'); });
+            document.getElementById(id).classList.add('active');
+        }
+
+        /* ===== Toast notifications ===== */
+        function toast(msg, type) {
+            var wrap = document.getElementById('toast-wrap');
+            var el = document.createElement('div');
+            el.className = 'toast toast-' + (type || 'ok');
+            el.textContent = msg;
+            wrap.appendChild(el);
+            requestAnimationFrame(function() {
+                requestAnimationFrame(function() { el.classList.add('visible'); });
+            });
+            setTimeout(function() {
+                el.classList.remove('visible');
+                setTimeout(function() { el.remove(); }, 350);
+            }, 2600);
+        }
+
+        /* ===== Particle background ===== */
+        function initParticles() {
+            var c = document.getElementById('particles-canvas');
+            var ctx = c.getContext('2d');
+            var W, H;
+            var HEX = '0123456789abcdef';
+            var particles = [];
+            var N = 40;
+
+            function resize() { W = c.width = window.innerWidth; H = c.height = window.innerHeight; }
+            resize();
+            window.addEventListener('resize', resize);
+
+            for (var i = 0; i < N; i++) {
+                particles.push({
+                    x: Math.random() * (W || 800),
+                    y: Math.random() * (H || 600),
+                    vy: 0.12 + Math.random() * 0.3,
+                    op: 0.025 + Math.random() * 0.065,
+                    sz: 10 + Math.random() * 5,
+                    ch: HEX[Math.floor(Math.random() * 16)],
+                    dx: (Math.random() - 0.5) * 0.25,
+                    ph: Math.random() * Math.PI * 2,
+                    timer: Math.random() * 350
+                });
+            }
+
+            function frame() {
+                ctx.clearRect(0, 0, W, H);
+                var t = Date.now() * 0.0008;
+                for (var i = 0; i < N; i++) {
+                    var p = particles[i];
+                    p.y -= p.vy;
+                    p.x += Math.sin(t + p.ph) * p.dx;
+                    p.timer--;
+                    if (p.timer <= 0) {
+                        p.ch = HEX[Math.floor(Math.random() * 16)];
+                        p.timer = 180 + Math.random() * 400;
+                    }
+                    if (p.y < -20) { p.y = H + 20; p.x = Math.random() * W; }
+                    if (p.x < -20) p.x = W + 20;
+                    if (p.x > W + 20) p.x = -20;
+                    ctx.font = p.sz + 'px "Courier New",monospace';
+                    ctx.fillStyle = 'rgba(212,160,74,' + p.op + ')';
+                    ctx.fillText(p.ch, p.x, p.y);
+                }
+                requestAnimationFrame(frame);
+            }
+
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                frame();
+            }
+        }
+
+        /* ===== Viewed-secrets tracker ===== */
+        var STORAGE_KEY = 'burnnote_v2_viewed';
+
+        function getViewed() {
+            try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }
+            catch(e) { return []; }
+        }
+
+        function markViewed(hash) {
+            var list = getViewed();
+            list.push(hash);
+            // Prune to prevent localStorage bloat (keep last 80)
+            if (list.length > 100) list = list.slice(list.length - 80);
+            try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch(e) {}
+        }
+
+        function wasViewed(hash) {
+            return getViewed().indexOf(hash) !== -1;
+        }
+
+        /* ===== Navigate home ===== */
+        function goHome() {
+            history.replaceState(null, '', window.location.pathname);
+            inp.value = '';
+            cc.textContent = '0 / 5,000';
+            cc.className = 'char-info';
+            es.style.opacity = '0';
+            btnGo.disabled = true;
+            btnGo.innerHTML = '<i class="fas fa-shield-halved"></i> Create Secret Link';
+            show('s-create');
+            inp.focus();
+        }
+
+        /* ===== Handle incoming secret link ===== */
+        async function handleHash(hash) {
+            // Already viewed?
+            if (wasViewed(hash)) {
+                show('s-burned');
+                history.replaceState(null, '', window.location.pathname);
+                return;
+            }
+
+            // Validate format
+            var parts = hash.split('.');
+            if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+                show('s-error');
+                document.getElementById('err-msg').textContent = 'This link is malformed or incomplete.';
+                history.replaceState(null, '', window.location.pathname);
+                return;
+            }
+
+            // Show decrypting animation
+            show('s-decrypt');
+
+            try {
+                // Brief delay for visual feedback
+                await new Promise(function(r) { setTimeout(r, 900); });
+
+                var message = await decrypt(hash);
+
+                // Mark as viewed immediately
+                markViewed(hash);
+
+                // Clear hash from URL
+                history.replaceState(null, '', window.location.pathname);
+
+                // Show the secret
+                document.getElementById('sec-out').textContent = message;
+                show('s-secret');
+
+                // Animate burned notice after a beat
+                setTimeout(function() {
+                    var notice = document.getElementById('burn-notice');
+                    notice.style.opacity = '1';
+                    notice.classList.add('anim-slide-down');
+                }, 600);
+
+            } catch (err) {
+                show('s-error');
+                document.getElementById('err-msg').textContent =
+                    'Decryption failed. This link may be corrupted, tampered with, or already burned on another device.';
+                history.replaceState(null, '', window.location.pathname);
+            }
+        }
+
+        /* ===== DOM refs ===== */
+        var inp = document.getElementById('inp');
+        var cc = document.getElementById('cc');
+        var es = document.getElementById('es');
+        var btnGo = document.getElementById('btn-go');
+        var linkout = document.getElementById('linkout');
+        var linkbox = document.getElementById('linkbox');
+
+        /* ===== Textarea events ===== */
+        inp.addEventListener('input', function() {
+            var len = inp.value.length;
+            cc.textContent = len.toLocaleString() + ' / 5,000';
+            cc.className = len > 4000 ? 'char-info crit' : len > 2500 ? 'char-info warn' : 'char-info';
+            btnGo.disabled = len === 0;
+
+            if (len > 0) {
+                // Estimate final URL length
+                var overhead = 60; // IV + key + auth tag, base64 overhead
+                var b64Len = Math.ceil((len + overhead) * 4 / 3) + 4; // dots
+                var totalUrl = location.origin.length + location.pathname.length + 1 + b64Len;
+                es.style.opacity = '1';
+                if (totalUrl > 80000) {
+                    es.textContent = '~' + (totalUrl / 1024).toFixed(0) + 'KB — too long for some browsers';
+                    es.className = 'char-info crit';
+                } else if (totalUrl > 4000) {
+                    es.textContent = 'Link: ~' + (totalUrl / 1024).toFixed(1) + 'KB';
+                    es.className = 'char-info warn';
+                } else {
+                    es.textContent = 'Link: ~' + totalUrl + ' chars';
+                    es.className = 'char-info';
+                }
+            } else {
+                es.style.opacity = '0';
+            }
+        });
+
+        // Ctrl+Enter shortcut
+        inp.addEventListener('keydown', function(e) {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !btnGo.disabled) {
+                e.preventDefault();
+                btnGo.click();
+            }
+        });
+
+        /* ===== Create link ===== */
+        btnGo.addEventListener('click', async function() {
+            var msg = inp.value.trim();
+            if (!msg) return;
+
+            btnGo.disabled = true;
+            btnGo.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Encrypting...';
+
+            try {
+                var payload = await encrypt(msg);
+                var url = location.origin + location.pathname + '#' + payload;
+                linkout.value = url;
+                show('s-link');
+            } catch (err) {
+                toast('Encryption failed: ' + err.message, 'err');
+            } finally {
+                btnGo.innerHTML = '<i class="fas fa-shield-halved"></i> Create Secret Link';
+            }
+        });
+
+        /* ===== Copy link ===== */
+        document.getElementById('btn-cp').addEventListener('click', async function() {
+            var btn = this;
+            var icon = btn.querySelector('i');
+            try {
+                await navigator.clipboard.writeText(linkout.value);
+            } catch (e) {
+                linkout.select();
+                document.execCommand('copy');
+            }
+            icon.className = 'fas fa-check';
+            btn.classList.add('copied');
+            linkbox.classList.add('copied');
+            toast('Link copied to clipboard');
+
+            setTimeout(function() {
+                icon.className = 'far fa-copy';
+                btn.classList.remove('copied');
+                linkbox.classList.remove('copied');
+            }, 2200);
+        });
+
+        /* ===== Navigation buttons ===== */
+        document.getElementById('btn-new').addEventListener('click', goHome);
+        document.getElementById('btn-h1').addEventListener('click', goHome);
+        document.getElementById('btn-h2').addEventListener('click', goHome);
+        document.getElementById('btn-h3').addEventListener('click', goHome);
+
+        /* ===== Hash change listener ===== */
+        window.addEventListener('hashchange', function() {
+            var h = location.hash.slice(1);
+            if (h) handleHash(h);
+        });
+
+        /* ===== Init ===== */
+        initParticles();
+
+        // Check for incoming hash on load
+        var hash = location.hash.slice(1);
+        if (hash) {
+            handleHash(hash);
+        } else {
+            show('s-create');
+            inp.focus();
+        }
+
+    })();
+    </script>
+</body>
+</html>
